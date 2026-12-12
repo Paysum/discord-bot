@@ -1,0 +1,4 @@
+.env*
+discord-bot
+*.log
+.DS_Store
