@@ -2,9 +2,9 @@
 
 Use a dedicated development bot and a disposable store. Starting the process replaces the application's guild commands. Never run two gateways for the same bot and guild.
 
-1. Install the Go toolchain specified in go.mod. Run `go test ./...` and `go run . preview`.
-2. Provide a compatible PostgreSQL integration. The bot reads an active discord_bots row by BOT_ID for store_id, guild_id, customer_role_id, custom_roles, auto_role and commands_config. See claims.go for the exact purchase checks.
-3. Supply DATABASE_URL, BOT_ID and DISCORD_TOKEN through a secret manager. Run `go run .` and check for the registration log. Restart after changing command settings. Ctrl+C shuts down the connection.
+1. Install the Go toolchain specified in go.mod. Run `go test ./...` and `go run ./cmd/paysum preview`.
+2. Provide a compatible PostgreSQL integration. The bot reads an active discord_bots row by BOT_ID for store_id, guild_id, customer_role_id, custom_roles, auto_role and commands_config. See internal/bot/claims.go for the exact purchase checks.
+3. Supply DATABASE_URL, BOT_ID and DISCORD_TOKEN through a secret manager. Run `go run ./cmd/paysum` and check for the registration log. Restart after changing command settings. Ctrl+C shuts down the connection.
 
 ## Backend contract
 
@@ -18,3 +18,7 @@ The standalone gateway requires a compatible backend. A merchant API key alone c
 ## Interaction lifecycle
 
 The message contains a versioned button identifier scoped to the bot configuration. Each click creates a new modal. The submit handler defers privately, checks the current purchase and role configuration, and edits the private response. Panel clicks do not depend on the original interaction token.
+
+## Test reports
+
+Set `BOT_TEST_DATABASE_URL` to a disposable PostgreSQL database before running `go test ./...` to exercise receipt ownership and the report queries. Without it, that test skips. The event worker requires the [feed migration and producer](events.md).

@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func commands() []*discordgo.ApplicationCommand {
 	for _, value := range []string{"today", "week", "month", "all"} {
 		period.Choices = append(period.Choices, &discordgo.ApplicationCommandOptionChoice{Name: value, Value: value})
 	}
-	return []*discordgo.ApplicationCommand{
+	return append([]*discordgo.ApplicationCommand{
 		command("store-info", "Show the connected store", 0),
 		command("products", "List active store products", 0),
 		command("product", "Show a store product", 0, textOption("product-id", "Product ID", true)),
@@ -69,7 +69,7 @@ func commands() []*discordgo.ApplicationCommand {
 		command("payment-methods", "Compare completed orders by payment method for the last 30 days", manageStore),
 		command("recent-orders", "View the last five store orders privately", manageStore),
 		command("help", "List commands available to you", 0),
-	}
+	}, commerceCommands()...)
 }
 
 type commandOptions map[string]*discordgo.ApplicationCommandInteractionDataOption
@@ -188,12 +188,14 @@ func discordContent(content string) string {
 
 func (m *Manager) runCommand(ctx context.Context, s *discordgo.Session, i *discordgo.Interaction, config botConfig, name string, options commandOptions) (string, error) {
 	switch name {
+	case "events", "events-status", "events-off":
+		return m.feedCommand(ctx, s, i, config, name, options.text("mode"))
 	case "help":
 		var lines []string
 		var staff []string
 		for _, d := range commands() {
 			if commandAvailable(d, config, i.Member) {
-				line := "`/" + d.Name + "`  " + d.Description
+				line := "`/" + d.Name + "`"
 				if d.DefaultMemberPermissions != nil {
 					staff = append(staff, line)
 				} else {
@@ -205,7 +207,7 @@ func (m *Manager) runCommand(ctx context.Context, s *discordgo.Session, i *disco
 			lines = append(lines, "\n**Store team**")
 			lines = append(lines, staff...)
 		}
-		return "**Shopping & support**\n" + strings.Join(lines, "\n"), nil
+		return "**Shopping & support**\n" + strings.Join(lines, "  "), nil
 	case "claim-invoice":
 		return m.publishPanel(ctx, s, i, config)
 	case "order-status", "recent-orders", "payment-methods":
@@ -244,6 +246,8 @@ func (m *Manager) runCommand(ctx context.Context, s *discordgo.Session, i *disco
 	case "setup":
 		roleID := options.text("role")
 		return m.configureRole(ctx, s, i, config, options.text("api-key"), roleID)
+	case "invoice", "receipt", "my-spending", "category", "categories", "new-products", "pending-orders", "refunds", "order-summary", "daily-sales", "average-order", "low-stock", "sold-out":
+		return m.commerceReport(ctx, config, i.Member.User.ID, name, options)
 	case "refund":
 		return "[Review this invoice in Paysum](https://dashboard.paysum.io/orders/" + url.PathEscape(options.text("invoice-id")) + ") before issuing a refund.", nil
 	default:

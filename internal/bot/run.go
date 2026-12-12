@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func main() {
+func Run() {
 	if len(os.Args) == 2 && os.Args[1] == "preview" {
 		if err := json.NewEncoder(os.Stdout).Encode(panel("Northwind", "preview")); err != nil {
 			log.Fatal(err)
@@ -55,6 +55,7 @@ func main() {
 	m.bots = map[string]activeBot{c.ID: {session: s, config: c}}
 	m.mu.Unlock()
 	m.leader.Store(true)
+	go m.runEvents(ctx)
 	log.Printf("Ready with %d commands", len(commands()))
 	<-ctx.Done()
 	m.leader.Store(false)

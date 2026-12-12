@@ -1,33 +1,38 @@
 # Paysum for Discord
 
-Let customers claim roles, find products and check orders without leaving Discord. Store teams can review sales and handle support from the same bot.
+Give customers a private way to find receipts and claim roles. Send your team invoice updates in a staff channel using the bot you already installed.
 
-[Set up the bot](docs/setup.md) · [Browse 20 commands](docs/commands.md) · [Run the source](docs/development.md)
+[Connect a store](docs/setup.md) · [36 slash commands](docs/commands.md) · [Event delivery](docs/events.md) · [Run locally](docs/development.md)
 
-![Illustration of the persistent Discord panel and the private claim form](docs/claim.svg)
+## Three ways to start
 
-### Post once, claim any time
+| In Discord | Run | Result |
+| --- | --- | --- |
+| Customer access channel | `/claim-invoice publish:true` | Post a reusable role claim button. Each buyer gets a private form. |
+| Anywhere the bot is enabled | `/receipt invoice-id:…` | Check your linked items, total, payment method and status privately. |
+| Private staff channel | `/events mode:sales` | Receive completed sales from the bot without creating a Discord webhook. |
 
-1. **Staff** run `/claim-invoice publish:true` in a customer access channel. The bot posts a branded message with a **Claim role** button.
-2. **Customers** select the button or run `/claim-invoice` anywhere commands are allowed. They paste their order ID into a private form.
-3. **Paysum** checks the store, payment and linked Discord account, then applies the configured roles. Customers who already have access get a private confirmation.
+### Follow a sale
 
-The message survives restarts. No collectors or per-message timers are required. Delete the post to remove that entry point.
+1. An administrator runs `/events mode:orders` in a restricted text channel.
+2. The bot posts an order card with the invoice suffix, payment method, total and available item details. Completed sales can show remaining stock.
+3. Staff use `/recent-orders` to find the full ID and `/invoice` to inspect the receipt privately.
+4. Use `/events-status` to check delivery or `/events-off` to disconnect.
 
-### Everyday shortcuts
+The channel card leaves out emails, tracking numbers and downloadable order data. Existing webhooks run independently. Turn off overlapping Discord webhooks after checking delivery.
 
-| Goal | Command |
+## Source
+
+| Directory | Purpose |
 | --- | --- |
-| Find a product by part of its name | `/find-product name:presets` |
-| Recover a missing role | `/claim-invoice` |
-| Check a personal order | `/order-status invoice-id:…` |
-| Request help with a purchase | `/support` |
-| See the latest five store orders | `/recent-orders` |
-| Compare payment methods over 30 days | `/payment-methods` |
-| See commands available to your account | `/help` |
+| [cmd/paysum](cmd/paysum) | Executable entry point |
+| [internal/bot](internal/bot) | Discord gateway, permissions, claims, support, reports and event delivery |
+| [migrations](migrations) | PostgreSQL feed configuration and queue |
+| [docs](docs) | Setup, permissions and backend requirements |
 
-### Try the panel locally
+The standalone gateway needs a compatible store backend. To inspect the real claim panel payload without connecting to Discord, run the following from the repository root.
 
-With Go installed, run `go run . preview` to print the actual Discord message payload without a token or database. Run `go test ./...` for the local gateway and interaction tests.
-
-Most merchants should use the hosted bot in [Paysum](https://dashboard.paysum.io). This repository includes the command handlers and a single-server gateway for developers with a compatible PostgreSQL backend. The hosted control plane, database and credential management are separate.
+```sh
+go run ./cmd/paysum preview
+go test ./...
+```
