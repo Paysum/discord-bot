@@ -16,7 +16,8 @@ import (
 )
 
 // Only temporary tables on one dedicated connection. Run against a disposable database.
-func TestCommerceQueries(t *testing.T) {
+func botTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	url := os.Getenv("BOT_TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
@@ -31,13 +32,22 @@ func TestCommerceQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestCommerceQueries(t *testing.T) {
+	pool := botTestPool(t)
+	ctx := t.Context()
 	m := Manager{pool: pool}
-	_, err = pool.Exec(ctx, `create temporary table transactions(store_id text,order_id text,discord_user_id text,status text,payment_status text,payment_method text,item_name text,amount numeric,quantity int,currency text,created_at timestamptz,is_test boolean,is_simulated boolean);
+	_, err := pool.Exec(ctx, `create temporary table transactions(store_id text,order_id text,discord_user_id text,status text,payment_status text,payment_method text,item_name text,amount numeric,quantity int,currency text,created_at timestamptz,is_test boolean,is_simulated boolean);
  create temporary table products(store_id text,id text,name text,title text,category text,position int,created_at timestamptz,is_active boolean,limited_stock boolean,stock int,use_product_keys boolean,variants jsonb);
  insert into transactions values('shop','abc','123','completed','completed','stripe','Book',5,1,'USD',now(),false,false),('other','abc','123','completed','completed','stripe','Secret',99,1,'USD',now(),false,false)`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got, err := m.report(ctx, "shop", "123", "order-status", "abc"); err != nil || got != "**Book**  ·  completed" {
+		t.Fatalf("order report %q: %v", got, err)
 	}
 	o := commandOptions{"invoice-id": &discordgo.ApplicationCommandInteractionDataOption{Value: "abc"}}
 	c := botConfig{StoreID: "shop"}
@@ -104,5 +114,41 @@ func TestCommerceQueries(t *testing.T) {
 	}
 	if !errors.Is(m.sendNext(ctx, []string{c.ID}), pgx.ErrNoRows) {
 		t.Fatal("message was not removed")
+	}
+}
+
+func TestProductCommandStock(t *testing.T) {
+	pool := botTestPool(t)
+	ctx := t.Context()
+	_, err := pool.Exec(ctx, `create temporary table stores(id text);
+ create temporary table products(store_id text,id text,title text,name text,is_active bool default true,stock integer,limited_stock bool,use_product_keys bool,hide_variant_stock bool,digital_keys text[]);
+ create temporary table product_keys(product_id text,is_used bool,order_id text,transaction_id text);
+ create temporary table notification_settings(store_id text,config jsonb);
+ insert into stores values('shop'),('hidden');
+ insert into notification_settings values ('hidden','{"storefront":{"hide_stock_count":true}}');
+ insert into products(store_id,id,title,stock,limited_stock,use_product_keys,hide_variant_stock,digital_keys) values
+ ('shop','zero','Item',0,false,false,false,null),
+ ('shop','unset','Item',null,false,false,false,null),
+ ('shop','limited','Item',0,true,false,false,null),
+ ('shop','private','Item',3,true,false,true,null),
+ ('hidden','store','Item',4,true,false,false,null),
+ ('shop','empty','Item',30,false,true,false,null),
+ ('shop','keys','Item',20,false,true,false,'{a,b}'),
+ ('shop','inline','Item',null,false,true,false,'{a,b}');
+ insert into product_keys values('keys',false,null,null),('keys',true,null,null),('keys',false,'reserved',null),('keys',false,null,'assigned')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Manager{pool: pool}
+	for _, tc := range []struct{ store, id, want string }{
+		{"shop", "zero", "Item · Unlimited stock"}, {"shop", "unset", "Item · Unlimited stock"},
+		{"shop", "limited", "Item · 0 in stock"}, {"shop", "private", "Item · Stock is hidden"},
+		{"hidden", "store", "Item · Stock is hidden"}, {"shop", "store", "No active products found."},
+		{"shop", "empty", "Item · 0 in stock"}, {"shop", "keys", "Item · 1 in stock"}, {"shop", "inline", "Item · 2 in stock"},
+	} {
+		got, err := m.productCommand(ctx, tc.store, "stock", tc.id)
+		if err != nil || got != tc.want {
+			t.Errorf("%s/%s: %q, want %q (%v)", tc.store, tc.id, got, tc.want, err)
+		}
 	}
 }

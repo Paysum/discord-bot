@@ -31,7 +31,7 @@ func TestDiscordCommandsRespectGuildPermissions(t *testing.T) {
 	}
 }
 
-func TestModerationAndRoleSetupRespectRoleHierarchy(t *testing.T) {
+func TestRoleSetupRespectsRoleHierarchy(t *testing.T) {
 	guild := &discordgo.Guild{
 		ID: "100000000000000001", OwnerID: "100000000000000002",
 		Roles: []*discordgo.Role{
@@ -45,13 +45,11 @@ func TestModerationAndRoleSetupRespectRoleHierarchy(t *testing.T) {
 		GuildID: guild.ID, User: &discordgo.User{ID: "100000000000000003"},
 		Roles: []string{"100000000000000011"},
 	}
-	lower := &discordgo.Member{
-		GuildID: guild.ID, User: &discordgo.User{ID: "100000000000000004"},
-		Roles: []string{"100000000000000012"},
+	if !containsRole(higher, guild.Roles[1].ID) || containsRole(higher, guild.Roles[2].ID) {
+		t.Fatal("role membership")
 	}
-	owner := &discordgo.Member{GuildID: guild.ID, User: &discordgo.User{ID: guild.OwnerID}}
-	if !canModerate(guild, higher, lower) || canModerate(guild, lower, higher) || canModerate(guild, higher, owner) {
-		t.Fatal("command target must be below the actor and cannot be the guild owner")
+	if roleAbove(guild.Roles[2], guild.Roles[1]) || !roleAbove(guild.Roles[1], guild.Roles[0]) {
+		t.Fatal("role order must respect position and break ties by lower ID")
 	}
 	if !canManageRole(guild.Roles, higher, guild.OwnerID, "100000000000000012") ||
 		canManageRole(guild.Roles, higher, guild.OwnerID, "100000000000000013") ||

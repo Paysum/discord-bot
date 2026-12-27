@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,37 +118,8 @@ func roleAbove(first, second *discordgo.Role) bool {
 	return firstErr == nil && secondErr == nil && firstID < secondID
 }
 
-func highestGuildRole(guild *discordgo.Guild, member *discordgo.Member) *discordgo.Role {
-	var highest *discordgo.Role
-	for _, role := range guild.Roles {
-		if role.ID != guild.ID && !containsRole(member, role.ID) {
-			continue
-		}
-		if highest == nil || roleAbove(role, highest) {
-			highest = role
-		}
-	}
-	return highest
-}
-
 func containsRole(member *discordgo.Member, roleID string) bool {
-	for _, id := range member.Roles {
-		if id == roleID {
-			return true
-		}
-	}
-	return false
-}
-
-func canModerate(guild *discordgo.Guild, actor, target *discordgo.Member) bool {
-	if actor.User == nil || target.User == nil || actor.User.ID == target.User.ID || target.User.ID == guild.OwnerID {
-		return false
-	}
-	if actor.User.ID == guild.OwnerID {
-		return true
-	}
-	actorRole, targetRole := highestGuildRole(guild, actor), highestGuildRole(guild, target)
-	return actorRole != nil && targetRole != nil && roleAbove(actorRole, targetRole)
+	return slices.Contains(member.Roles, roleID)
 }
 
 type purchaseRoleBot struct {

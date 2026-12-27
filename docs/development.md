@@ -11,6 +11,7 @@ Use a dedicated development bot and a disposable store. Starting the process rep
 The standalone gateway requires a compatible backend. A merchant API key alone cannot start it.
 
 - Grant read access to stores, products, transactions, discord_customer_links and the bot configuration for the development store.
+- The public stock command also reads the storefront visibility setting in notification_settings and counts available product_keys. It returns counts or a stock label.
 - Command auditing writes to discord_bot_logs. Setup checks api_keys and updates discord_bots. Support checks support_tickets and calls open_support_ticket.
 - Keep the integration scoped to a single store. Only trusted backend services should write payment and identity fields. Never expose a database URL to a Discord member.
 - The standalone gateway handles interactive commands. Managed background delivery and revocation jobs run in Paysum's hosted service.

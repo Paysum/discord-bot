@@ -200,20 +200,10 @@ func (m *Manager) report(ctx context.Context, store, user, name, id string) (str
 	case "payment-methods":
 		query = `select coalesce(payment_method,'Unknown'),count(distinct order_id)::text || ' orders' from transactions where store_id=$1 and created_at>=now()-interval '30 days' and status='completed' and coalesce(payment_status,status)='completed' and is_test is not true and order_id is not null group by payment_method order by count(distinct order_id) desc limit 15`
 	}
-	rows, err := m.pool.Query(ctx, query, args...)
+	lines, err := m.reportLines(ctx, query, args, func(key, value string) string {
+		return fmt.Sprintf("**%s**  ·  %s", key, value)
+	})
 	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	var lines []string
-	for rows.Next() {
-		var key, value string
-		if err := rows.Scan(&key, &value); err != nil {
-			return "", err
-		}
-		lines = append(lines, fmt.Sprintf("**%s**  ·  %s", key, value))
-	}
-	if err := rows.Err(); err != nil {
 		return "", err
 	}
 	if len(lines) == 0 {

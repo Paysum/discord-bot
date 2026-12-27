@@ -84,20 +84,10 @@ func (m *Manager) commerceReport(ctx context.Context, c botConfig, user, name st
 	default:
 		return "Use /help to browse commands.", nil
 	}
-	rows, err := m.pool.Query(ctx, sql, args...)
+	lines, err := m.reportLines(ctx, sql, args, func(label, value string) string {
+		return "**" + safeField(label) + "**\n`" + safeField(value) + "`"
+	})
 	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	lines := []string{}
-	for rows.Next() {
-		var label, value string
-		if err := rows.Scan(&label, &value); err != nil {
-			return "", err
-		}
-		lines = append(lines, "**"+safeField(label)+"**\n`"+safeField(value)+"`")
-	}
-	if err := rows.Err(); err != nil {
 		return "", err
 	}
 	if len(lines) == 0 {
@@ -110,4 +100,21 @@ func (m *Manager) commerceReport(ctx context.Context, c botConfig, user, name st
 }
 func safeField(value string) string {
 	return strings.NewReplacer("`", "ʼ", "\n", " ", "\r", " ", "*", "∗", "@", "＠", "[", "［", "]", "］").Replace(value)
+}
+
+func (m *Manager) reportLines(ctx context.Context, query string, args []any, format func(string, string) string) ([]string, error) {
+	rows, err := m.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var label, value string
+		if err := rows.Scan(&label, &value); err != nil {
+			return nil, err
+		}
+		lines = append(lines, format(label, value))
+	}
+	return lines, rows.Err()
 }

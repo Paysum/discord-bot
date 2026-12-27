@@ -103,14 +103,15 @@ func hasPermission(member *discordgo.Member, permission int64) bool {
 	return member.Permissions&admin != 0 || member.Permissions&permission == permission
 }
 
+func commandEnabled(name string, config botConfig) bool {
+	if name == "redeem" || name == "claim-invoice" {
+		return claimsEnabled(config)
+	}
+	return config.Config[name] != false
+}
+
 func commandAvailable(definition *discordgo.ApplicationCommand, config botConfig, member *discordgo.Member) bool {
-	if (definition.Name == "redeem" || definition.Name == "claim-invoice") && !claimsEnabled(config) {
-		return false
-	}
-	if enabled, ok := config.Config[definition.Name].(bool); ok && !enabled {
-		return false
-	}
-	return definition.DefaultMemberPermissions == nil || hasPermission(member, *definition.DefaultMemberPermissions)
+	return commandEnabled(definition.Name, config) && (definition.DefaultMemberPermissions == nil || hasPermission(member, *definition.DefaultMemberPermissions))
 }
 
 func (m *Manager) dispatch(s *discordgo.Session, event *discordgo.InteractionCreate, config botConfig) {
@@ -173,7 +174,6 @@ func (m *Manager) dispatch(s *discordgo.Session, event *discordgo.InteractionCre
 	}
 	sendCtx, sendCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer sendCancel()
-	content = discordContent(content)
 	_, _ = s.InteractionResponseEdit(i, &discordgo.WebhookEdit{
 		Embeds: replyCards(data.Name, content, err != nil), AllowedMentions: &discordgo.MessageAllowedMentions{},
 	}, discordgo.WithContext(sendCtx))
@@ -255,12 +255,43 @@ func (m *Manager) runCommand(ctx context.Context, s *discordgo.Session, i *disco
 	}
 }
 
+func (m *Manager) stockCommand(ctx context.Context, storeID, productID string) (string, error) {
+	var name string
+	var hidden bool
+	var available *int
+	// Keep the storefront's available-key count and inline fallback. No key contents leave SQL.
+	err := m.pool.QueryRow(ctx, `select coalesce(nullif(p.name,''),p.title),
+  coalesce(p.hide_variant_stock,false) or coalesce(n.config->'storefront'->>'hide_stock_count',to_jsonb(s)->>'hide_stock_count','false')='true',
+  case when p.use_product_keys then coalesce(nullif((
+   select count(*) from product_keys k where k.product_id=p.id and not k.is_used
+   and k.order_id is null and k.transaction_id is null),0),cardinality(p.digital_keys),0)
+  when p.limited_stock then coalesce(p.stock,0) end
+  from products p join stores s on s.id=p.store_id
+  left join notification_settings n on n.store_id=p.store_id
+  where p.store_id=$1 and p.id::text=$2 and p.is_active`, storeID, productID).Scan(&name, &hidden, &available)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "No active products found.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if hidden {
+		return name + " · Stock is hidden", nil
+	}
+	if available == nil {
+		return name + " · Unlimited stock", nil
+	}
+	return fmt.Sprintf("%s · %d in stock", name, *available), nil
+}
+
 func (m *Manager) productCommand(ctx context.Context, storeID, commandName, productID string) (string, error) {
 	if commandName != "products" && productID == "" {
 		return "Enter a product ID.", nil
 	}
-	rows, err := m.pool.Query(ctx, `select p.id::text,coalesce(nullif(p.name,''),p.title),p.price::text,
-		s.currency_code,coalesce(p.stock,0),coalesce(p.hide_variant_stock,false)
+	if commandName == "stock" {
+		return m.stockCommand(ctx, storeID, productID)
+	}
+	rows, err := m.pool.Query(ctx, `select p.id::text,coalesce(nullif(p.name,''),p.title),p.price::text,s.currency_code
 		from products p join stores s on s.id=p.store_id
 		where p.store_id=$1 and p.is_active and ($2='' or p.id::text=$2 or ($3 and strpos(lower(coalesce(nullif(p.name,''),p.title)),lower($2))>0))
 		order by p.position,p.id limit 10`, storeID, productID, commandName == "find-product")
@@ -271,18 +302,10 @@ func (m *Manager) productCommand(ctx context.Context, storeID, commandName, prod
 	var results []string
 	for rows.Next() {
 		var id, name, price, currency string
-		var stock int
-		var hideVariantStock bool
-		if err := rows.Scan(&id, &name, &price, &currency, &stock, &hideVariantStock); err != nil {
+		if err := rows.Scan(&id, &name, &price, &currency); err != nil {
 			return "", err
 		}
 		value := fmt.Sprintf("**%s** · %s %s\n`%s`", name, price, currency, id)
-		if commandName == "stock" {
-			value = name + " · Stock is hidden"
-			if !hideVariantStock {
-				value = fmt.Sprintf("%s · %d in stock", name, stock)
-			}
-		}
 		results = append(results, value)
 	}
 	if err := rows.Err(); err != nil {
