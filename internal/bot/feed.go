@@ -121,17 +121,29 @@ func (m *Manager) sendNext(ctx context.Context, ids []string) error {
 	if !privateChannel(ch, guild) {
 		return errors.New("channel access changed")
 	}
-	var body map[string]any
-	if err = json.Unmarshal(message, &body); err != nil {
+	body, err := eventBody(id, message)
+	if err != nil {
 		return err
 	}
-	body["allowed_mentions"] = map[string]any{"parse": []string{}}
-	body["nonce"] = fmt.Sprint(id)
-	body["enforce_nonce"] = true
 	endpoint := discordgo.EndpointChannelMessages(channel)
 	if _, err = b.session.RequestWithBucketID("POST", endpoint, body, endpoint, discordgo.WithContext(ctx)); err != nil {
 		return err
 	}
 	_, err = m.pool.Exec(ctx, "delete from discord_event_queue where id=$1", id)
 	return err
+}
+
+func eventBody(id int64, message json.RawMessage) (map[string]any, error) {
+	var body map[string]any
+	if err := json.Unmarshal(message, &body); err != nil {
+		return nil, err
+	}
+	// JSON null is a valid non-SQL-NULL jsonb value. Do not assign to a nil map.
+	if body == nil {
+		return nil, errors.New("empty event message")
+	}
+	body["allowed_mentions"] = map[string]any{"parse": []string{}}
+	body["nonce"] = fmt.Sprint(id)
+	body["enforce_nonce"] = true
+	return body, nil
 }
